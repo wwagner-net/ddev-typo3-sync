@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-27
+
 ### Added
 
 - Add-on skeleton with installation that creates the project configuration once and never overwrites it
@@ -19,3 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Merge of site settings edited in the backend into the working copy, setting by setting, keeping uncommitted local changes and stopping on real conflicts
 - Hook mode for that merge that never blocks starting the project
 - Deployer recipe that merges site settings from the backend and from Git on every deployment, makes every site a shared file automatically and stops the deployment on conflicting changes before anything on the server changes
+
+[Unreleased]: https://github.com/wwagner-net/ddev-typo3-sync/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/wwagner-net/ddev-typo3-sync/releases/tag/v0.1.0
