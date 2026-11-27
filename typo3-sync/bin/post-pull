@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#ddev-generated
+# typo3-sync: runs in the web container after `ddev pull`.
+set -eu -o pipefail
+cd /var/www/html
+
+if [ -x vendor/bin/typo3 ]; then
+  echo "typo3-sync: recreating tables left out of the pull (typo3 extension:setup) ..."
+  vendor/bin/typo3 extension:setup --no-interaction >/dev/null
+else
+  echo "typo3-sync: vendor/bin/typo3 not found, skipping extension:setup"
+fi
+
+if mysql -N -e "SELECT 1 FROM be_users LIMIT 0" >/dev/null 2>&1; then
+  mysql -e "UPDATE be_users SET mfa = NULL WHERE uid = 1"
+  echo "typo3-sync: multi-factor authentication reset for backend user uid 1"
+fi

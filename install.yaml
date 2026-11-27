@@ -1,0 +1,33 @@
+name: typo3-sync
+
+# Pull and push database and fileadmin of a TYPO3 project with `ddev pull` / `ddev push`,
+# and merge site settings with `ddev sync-sites`. See README.md.
+
+ddev_version_constraint: '>= v1.25.5'
+
+project_files:
+  - typo3-sync.env.example
+  - typo3-sync/bin/sync
+  - typo3-sync/bin/post-pull
+  - typo3-sync/bin/merge-site-settings.php
+  - typo3-sync/deployer/site-settings.php
+  - commands/host/sync-sites
+  - providers/live.yaml
+  - providers/staging.yaml
+  - config.typo3-sync.yaml
+
+# post_install_actions run in the project's .ddev directory.
+post_install_actions:
+  - |
+    #ddev-description:Create typo3-sync.env from the example if it does not exist yet
+    if [ ! -f typo3-sync.env ]; then
+      grep -v '^#ddev-generated' typo3-sync.env.example > typo3-sync.env
+      echo "Created .ddev/typo3-sync.env - fill in SSH alias, path and PHP binary per environment."
+    else
+      echo "Keeping existing .ddev/typo3-sync.env"
+    fi
+
+removal_actions:
+  - |
+    #ddev-description:Keep the project configuration
+    echo "Left .ddev/typo3-sync.env in place; delete it manually if no longer needed."

@@ -1,0 +1,54 @@
+name: tests
+on:
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "openspec/**"
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - "**.md"
+      - "openspec/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - run: composer install --no-interaction --no-progress
+      - run: vendor/bin/phpunit
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bats
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bats bats-assert bats-file bats-support rsync
+      - run: bats ./tests/unit.bats
+
+  ddev:
+    strategy:
+      matrix:
+        ddev_version: [stable]
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ddev/github-action-add-on-test@v2
+        with:
+          ddev_version: ${{ matrix.ddev_version }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          addon_repository: ${{ env.GITHUB_REPOSITORY }}
+          addon_ref: ${{ env.GITHUB_REF }}

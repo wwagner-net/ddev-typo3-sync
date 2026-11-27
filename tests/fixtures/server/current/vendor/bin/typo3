@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake typo3 binary on the fake server.
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+case "$1" in
+  database:export)
+    [ -z "${FAKE_EXPORT_FAIL:-}" ] || { echo "mysqldump: error" >&2; exit 2; }
+    [ -z "${FAKE_EXPORT_EMPTY:-}" ] || exit 0
+    echo "-- export args: $*"
+    cat "$root/db.sql"
+    ;;
+  database:import)
+    cat >"$root/imported.sql"
+    ;;
+  cache:flush)
+    touch "$root/flushed"
+    ;;
+  *) echo "fake typo3: unknown command $1" >&2; exit 1 ;;
+esac

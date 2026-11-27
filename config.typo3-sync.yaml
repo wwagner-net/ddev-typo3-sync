@@ -1,0 +1,6 @@
+#ddev-generated
+# typo3-sync: make the project usable after `ddev pull`.
+# The pull leaves out cache and session tables; extension:setup recreates them.
+hooks:
+  post-pull:
+    - exec: bash /var/www/html/.ddev/typo3-sync/bin/post-pull

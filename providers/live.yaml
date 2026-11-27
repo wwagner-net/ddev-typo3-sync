@@ -1,0 +1,30 @@
+#ddev-generated
+# typo3-sync provider for the "live" environment.
+# Configuration: .ddev/typo3-sync.env (SYNC_LIVE_*). Logic: .ddev/typo3-sync/bin/sync
+#   ddev pull live                pull database and fileadmin
+#   ddev push live                push (only with SYNC_LIVE_ALLOW_PUSH=1)
+# All commands run on the host, so SSH aliases from ~/.ssh/config work as usual.
+
+info_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" live info'
+  service: host
+
+db_pull_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" live db-pull'
+  service: host
+
+files_pull_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" live files-pull'
+  service: host
+
+files_import_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" live files-import'
+  service: host
+
+db_push_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" live db-push'
+  service: host
+
+files_push_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" live files-push'
+  service: host

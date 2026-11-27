@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Add-on skeleton with installation that creates the project configuration once and never overwrites it
+- Per-project configuration of server environments without any database credentials
+- Pull of database and fileadmin from live and staging, with cache and session tables left out
+- Local site made usable again automatically after a pull, including a reset of multi-factor authentication for the main admin
+- Push of database and fileadmin, refused unless explicitly allowed per environment
+- Full remote backup before every database push; nothing is imported if the backup fails or is empty
+- Upload of new files only, never overwriting files on the server, with a dry-run mode
+- Merge of site settings edited in the backend into the working copy, setting by setting, keeping uncommitted local changes and stopping on real conflicts
+- Hook mode for that merge that never blocks starting the project
+- Deployer recipe that merges site settings from the backend and from Git on every deployment, makes every site a shared file automatically and stops the deployment on conflicting changes before anything on the server changes

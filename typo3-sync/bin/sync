@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+#ddev-generated
+#
+# typo3-sync helper. Runs on the host; called by the provider files
+# (.ddev/providers/<env>.yaml) and by `ddev sync-sites`.
+#
+#   sync <env> <action> [args]
+#
+# Actions: info, check, db-pull, files-pull, files-import, db-push, files-push,
+#          sites-fetch <target-dir>
+#
+# Configuration: .ddev/typo3-sync.env (see typo3-sync.env.example).
+
+set -eu -o pipefail
+
+die() {
+  echo "typo3-sync: $*" >&2
+  exit 1
+}
+
+# Quote a value for a POSIX shell (single quotes).
+shq() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+[ $# -ge 2 ] || die "usage: sync <env> <action> [args]"
+ENV_NAME=$1
+ACTION=$2
+shift 2
+
+case "$ENV_NAME" in
+  *[!a-z0-9_-]* | "") die "invalid environment name '$ENV_NAME' (allowed: a-z, 0-9, _ and -)" ;;
+esac
+
+APPROOT="${DDEV_APPROOT:-$(pwd)}"
+CONFIG_FILE="${TYPO3_SYNC_CONFIG:-$APPROOT/.ddev/typo3-sync.env}"
+DOWNLOADS="$APPROOT/.ddev/.downloads"
+
+[ -f "$CONFIG_FILE" ] || die "configuration file not found: $CONFIG_FILE"
+set -a
+# shellcheck disable=SC1090
+. "$CONFIG_FILE"
+set +a
+
+PREFIX="SYNC_$(printf '%s' "$ENV_NAME" | tr '[:lower:]-' '[:upper:]_')"
+var_host="${PREFIX}_HOST"
+var_path="${PREFIX}_PATH"
+var_php="${PREFIX}_PHP"
+var_push="${PREFIX}_ALLOW_PUSH"
+HOST="${!var_host:-}"
+REMOTE_PATH="${!var_path:-}"
+REMOTE_PHP="${!var_php:-}"
+ALLOW_PUSH="${!var_push:-0}"
+
+missing=()
+[ -n "$HOST" ] || missing+=("$var_host")
+[ -n "$REMOTE_PATH" ] || missing+=("$var_path")
+[ -n "$REMOTE_PHP" ] || missing+=("$var_php")
+if [ ${#missing[@]} -gt 0 ]; then
+  die "missing value(s) in ${CONFIG_FILE#"$APPROOT"/}: ${missing[*]}"
+fi
+REMOTE_PATH="${REMOTE_PATH%/}"
+
+# Run a bash script on the server in one SSH connection.
+# The script receives the deploy path as $1 and the PHP binary as $2.
+remote() {
+  local script=$1
+  ssh "$HOST" "bash -c $(shq "$script") typo3-sync $(shq "$REMOTE_PATH") $(shq "$REMOTE_PHP")"
+}
+
+# Local upload directories (host paths), derived from DDEV_FILES_DIRS
+# (container paths such as /var/www/html/public/fileadmin).
+local_files_dirs() {
+  local dirs="${DDEV_FILES_DIRS:-${DDEV_FILES_DIR:-}}" dir
+  if [ -z "$dirs" ]; then
+    echo "public/fileadmin"
+    return
+  fi
+  local IFS=','
+  for dir in $dirs; do
+    dir="${dir#/var/www/html/}"
+    [ -n "$dir" ] && echo "${dir%/}"
+  done
+}
+
+require_push_allowed() {
+  if [ "$ALLOW_PUSH" != "1" ]; then
+    die "push to '$ENV_NAME' is not allowed. Set ${var_push}=1 in ${CONFIG_FILE#"$APPROOT"/} to allow it. Nothing was transferred."
+  fi
+}
+
+case "$ACTION" in
+  info)
+    echo "${HOST}:${REMOTE_PATH}"
+    ;;
+
+  check)
+    echo "typo3-sync: $ENV_NAME -> ${HOST}:${REMOTE_PATH} (php: ${REMOTE_PHP}, push allowed: $([ "$ALLOW_PUSH" = 1 ] && echo yes || echo no))"
+    ;;
+
+  db-pull)
+    mkdir -p "$DOWNLOADS/files"
+    rm -f "$DOWNLOADS/db.sql.gz"
+    tmp="$DOWNLOADS/db.sql.gz.part"
+    trap 'rm -f "$tmp"' EXIT
+    echo "typo3-sync: exporting database from ${HOST}:${REMOTE_PATH} ..."
+    remote 'set -eu -o pipefail
+      "$2" "$1/current/vendor/bin/typo3" database:export \
+        -e "cache_*" -e "cf_*" -e "[bf]e_sessions" -e sys_log </dev/null | gzip' >"$tmp" \
+      || die "database export on ${HOST} failed; local database left unchanged"
+    tables=$(gzip -dc "$tmp" | grep -c 'CREATE TABLE' || true)
+    [ "$tables" -gt 0 ] || die "database export from ${HOST} is empty; local database left unchanged"
+    mv "$tmp" "$DOWNLOADS/db.sql.gz"
+    echo "typo3-sync: received $tables tables"
+    ;;
+
+  files-pull)
+    # Files are synchronised straight into place by files-import.
+    mkdir -p "$DOWNLOADS/files"
+    ;;
+
+  files-import)
+    while IFS= read -r dir; do
+      mkdir -p "$APPROOT/$dir"
+      echo "typo3-sync: synchronising $dir from ${HOST} ..."
+      rsync -az --stats --exclude=_processed_/ --exclude=_temp_/ \
+        "${HOST}:${REMOTE_PATH}/shared/${dir}/" "$APPROOT/$dir/"
+    done < <(local_files_dirs)
+    ;;
+
+  db-push)
+    require_push_allowed
+    dump="$DOWNLOADS/db.sql.gz"
+    [ -s "$dump" ] || die "local dump $dump not found; nothing was transferred"
+    echo "typo3-sync: backing up and replacing the database on ${HOST}:${REMOTE_PATH} ..."
+    remote 'set -eu -o pipefail
+      cd "$1"
+      typo3="$1/current/vendor/bin/typo3"
+      mkdir -p backups
+      backup="backups/db-backup-$(date +%Y%m%d-%H%M%S).sql.gz"
+      if ! "$2" "$typo3" database:export </dev/null | gzip >"$backup"; then
+        rm -f "$backup"
+        echo "typo3-sync: backup failed - nothing imported" >&2
+        exit 1
+      fi
+      tables=$(gzip -dc "$backup" | grep -c "CREATE TABLE" || true)
+      if [ "$tables" -eq 0 ]; then
+        echo "typo3-sync: backup $1/$backup is empty - nothing imported" >&2
+        exit 1
+      fi
+      echo "typo3-sync: backup $1/$backup ($(du -h "$backup" | cut -f1), $tables tables)" >&2
+      gzip -dc | "$2" "$typo3" database:import
+      "$2" "$typo3" cache:flush </dev/null >/dev/null
+      echo "typo3-sync: database imported, caches flushed" >&2' <"$dump"
+    ;;
+
+  files-push)
+    require_push_allowed
+    dry=()
+    if [ "${SYNC_DRY_RUN:-0}" = "1" ]; then
+      dry=(--dry-run)
+      echo "typo3-sync: DRY RUN - nothing will be transferred"
+    fi
+    while IFS= read -r dir; do
+      [ -d "$APPROOT/$dir" ] || die "local directory $dir does not exist"
+      echo "typo3-sync: uploading new files in $dir to ${HOST} (existing files are kept) ..."
+      rsync -az --ignore-existing --itemize-changes ${dry[@]+"${dry[@]}"} \
+        --exclude=_processed_/ --exclude=_temp_/ \
+        "$APPROOT/$dir/" "${HOST}:${REMOTE_PATH}/shared/${dir}/"
+    done < <(local_files_dirs)
+    ;;
+
+  sites-fetch)
+    [ $# -ge 1 ] || die "usage: sync <env> sites-fetch <target-dir>"
+    target=$1
+    mkdir -p "$target"
+    # Start at shared/ (always present) so a project without shared site
+    # settings yields an empty result instead of an error.
+    rsync -a --prune-empty-dirs \
+      --include='/config/' --include='/config/sites/' --include='/config/sites/*/' \
+      --include='/config/sites/*/settings.yaml' --exclude='*' \
+      "${HOST}:${REMOTE_PATH}/shared/" "$target/"
+    ;;
+
+  *)
+    die "unknown action '$ACTION'"
+    ;;
+esac

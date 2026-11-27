@@ -1,0 +1,30 @@
+#ddev-generated
+# typo3-sync provider for the "staging" environment.
+# Configuration: .ddev/typo3-sync.env (SYNC_STAGING_*). Logic: .ddev/typo3-sync/bin/sync
+#   ddev pull staging                pull database and fileadmin
+#   ddev push staging                push (only with SYNC_STAGING_ALLOW_PUSH=1)
+# All commands run on the host, so SSH aliases from ~/.ssh/config work as usual.
+
+info_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" staging info'
+  service: host
+
+db_pull_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" staging db-pull'
+  service: host
+
+files_pull_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" staging files-pull'
+  service: host
+
+files_import_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" staging files-import'
+  service: host
+
+db_push_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" staging db-push'
+  service: host
+
+files_push_command:
+  command: '"${DDEV_APPROOT}/.ddev/typo3-sync/bin/sync" staging files-push'
+  service: host

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Test double for ssh: logs the connection and runs the remote command locally.
+echo "ssh $1" >>"${STUB_LOG:?}"
+[ -z "${STUB_SSH_FAIL:-}" ] || { echo "ssh: connect to host $1: Connection refused" >&2; exit 255; }
+host=$1; shift
+exec sh -c "$*"

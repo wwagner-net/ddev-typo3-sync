@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+#ddev-generated
+## Description: Merge site settings (config/sites/*/settings.yaml) from a server environment into the working copy
+## Usage: sync-sites <env> [--dry-run] [--hook]
+## Example: "ddev sync-sites live" (merge), "ddev sync-sites live --dry-run" (show only), "ddev sync-sites live --hook" (for post-start hooks: never fails)
+
+set -u -o pipefail
+
+ENV_NAME=""
+DRY_RUN=0
+HOOK=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --hook) HOOK=1 ;;
+    -*) echo "sync-sites: unknown option $arg" >&2; exit 2 ;;
+    *) ENV_NAME=$arg ;;
+  esac
+done
+if [ -z "$ENV_NAME" ]; then
+  echo "usage: ddev sync-sites <env> [--dry-run] [--hook]" >&2
+  exit 2
+fi
+
+# In hook mode, problems are reported as warnings and never stop `ddev start`.
+finish() {
+  local code=$1
+  if [ "$HOOK" = 1 ] && [ "$code" != 0 ]; then
+    echo "typo3-sync: WARNING - site settings were not fully synchronised (see above). Run 'ddev sync-sites $ENV_NAME' to retry." >&2
+    exit 0
+  fi
+  exit "$code"
+}
+
+cd "${DDEV_APPROOT:?}" || exit 1
+SYNC=".ddev/typo3-sync/bin/sync"
+MERGE=".ddev/typo3-sync/bin/merge-site-settings.php"
+WORK=".ddev/.typo3-sync/sites-$ENV_NAME"
+rm -rf "$WORK"
+mkdir -p "$WORK/remote"
+trap 'rm -rf "$WORK"' EXIT
+
+echo "typo3-sync: fetching site settings from '$ENV_NAME' ..."
+if ! "$SYNC" "$ENV_NAME" sites-fetch "$WORK/remote"; then
+  echo "typo3-sync: could not fetch site settings from '$ENV_NAME'" >&2
+  finish 1
+fi
+
+b64() {
+  base64 <"$1" | tr -d '\n'
+}
+
+base_version() {
+  # Last committed version is the common ancestor of server and working copy.
+  git show "HEAD:$1" 2>/dev/null || true
+}
+
+conflicts=0
+changed=()
+shopt -s nullglob
+remote_files=("$WORK"/remote/config/sites/*/settings.yaml)
+if [ ${#remote_files[@]} -eq 0 ]; then
+  echo "typo3-sync: '$ENV_NAME' has no shared site settings (shared/config/sites/*/settings.yaml) - nothing to do"
+fi
+
+for remote in ${remote_files[@]+"${remote_files[@]}"}; do
+  site=$(basename "$(dirname "$remote")")
+  local_file="config/sites/$site/settings.yaml"
+
+  if [ ! -f "$local_file" ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+      echo "  $site: would create $local_file from the server"
+    else
+      mkdir -p "config/sites/$site"
+      cp "$remote" "$local_file"
+      echo "  $site: created from the server"
+      changed+=("$local_file")
+    fi
+    continue
+  fi
+
+  base="$WORK/$site.base.yaml"
+  base_version "$local_file" >"$base"
+  merged="$WORK/$site.merged.yaml"
+  errors="$WORK/$site.errors"
+  if ! ddev exec php "$MERGE" --labels=server,local --inline \
+      "b64:$(b64 "$base")" "b64:$(b64 "$remote")" "b64:$(b64 "$local_file")" >"$merged" 2>"$errors"; then
+    echo "  $site: NOT merged, $local_file left unchanged" >&2
+    grep -E '^(typo3-sync|  )' "$errors" >&2 || cat "$errors" >&2
+    conflicts=$((conflicts + 1))
+    continue
+  fi
+
+  if cmp -s "$merged" "$local_file"; then
+    echo "  $site: up to date"
+  elif [ "$DRY_RUN" = 1 ]; then
+    echo "  $site: would change:"
+    diff -u "$local_file" "$merged" | tail -n +3 | sed 's/^/    /'
+  else
+    cp "$merged" "$local_file"
+    echo "  $site: updated"
+    changed+=("$local_file")
+  fi
+done
+
+if [ ${#changed[@]} -gt 0 ]; then
+  git diff --stat -- "${changed[@]}" 2>/dev/null || true
+fi
+
+if [ "$conflicts" -gt 0 ]; then
+  echo "typo3-sync: $conflicts site(s) with conflicting changes. Resolve them by hand (both values are shown above), commit, and run again." >&2
+  finish 1
+fi
+finish 0

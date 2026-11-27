@@ -1,0 +1,17 @@
+{
+    "name": "wwagner/ddev-typo3-sync",
+    "description": "Development tooling for the typo3-sync DDEV add-on (not installed into projects)",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "deployer/deployer": "^7.5",
+        "phpunit/phpunit": "^11.5",
+        "symfony/yaml": "^6.4 || ^7.0"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
