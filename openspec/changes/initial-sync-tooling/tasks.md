@@ -51,9 +51,9 @@ Sicherheitsregel für alle Tests gegen echte Server: Push-Tests nur gegen **stag
 
 - [x] 7.1 Migrationsanleitung „von sync.sh umstellen“ in der README schreiben und an `typo3-videotraining` vollständig durchspielen (in einem eigenen Branch, ohne Deployment nach live); prüfen, dass danach weder `sync.sh` noch `config.sh` existieren und alle Befehle laufen
 - [ ] 7.2 Skill `typo3-sync-tooling` auf Installation des Add-ons und Ausfüllen von `.ddev/typo3-sync.env` umstellen (DB-Zugangsdaten-Ermittlung entfernen); prüfen, indem der Skill an `cawdprojecttemplate` in einem eigenen Branch ausgeführt wird
-- [ ] 7.3 GitHub-Actions-Lauf der bats- und PHPUnit-Tests im Add-on-Repo grün; `CHANGELOG.md` um alle Einträge dieses Changes ergänzt
+- [x] 7.3 GitHub-Actions-Lauf der bats- und PHPUnit-Tests im Add-on-Repo grün; `CHANGELOG.md` um alle Einträge dieses Changes ergänzt
 
 ## Workflow follow-up
 
-- Remote-Repository auf GitHub anlegen und erste Version taggen, nachdem Wolfgang zugestimmt hat
+- Remote-Repository auf GitHub angelegt (wwagner-net/ddev-typo3-sync, öffentlich); erste Version taggen, nachdem Wolfgang zugestimmt hat
 - Change archivieren, wenn alle Tasks erledigt und die Umstellung in `typo3-videotraining` live genutzt wurde
