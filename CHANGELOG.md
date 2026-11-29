@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Changed
+
+- Pull also leaves out processed-file records and HTTP reports; processed images are created again locally when needed
+- All caches are flushed after a pull, file caches included
+
 ## [0.1.0] - 2026-11-27
 
 ### Added
@@ -22,5 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hook mode for that merge that never blocks starting the project
 - Deployer recipe that merges site settings from the backend and from Git on every deployment, makes every site a shared file automatically and stops the deployment on conflicting changes before anything on the server changes
 
-[Unreleased]: https://github.com/wwagner-net/ddev-typo3-sync/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wwagner-net/ddev-typo3-sync/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wwagner-net/ddev-typo3-sync/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wwagner-net/ddev-typo3-sync/releases/tag/v0.1.0

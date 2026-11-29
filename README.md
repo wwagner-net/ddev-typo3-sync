@@ -71,9 +71,9 @@ ddev pull staging              # same for staging
 
 What happens:
 
-- **Database:** `typo3 database:export` runs on the server (mysqldump with `--single-transaction`, so the site is not blocked) and is streamed back in one SSH connection. Cache tables (`cache_*`, `cf_*`), `be_sessions`, `fe_sessions` and `sys_log` are left out. DDEV imports the dump. If the export fails or comes back empty, the pull stops and the local database stays as it was.
+- **Database:** `typo3 database:export` runs on the server (mysqldump with `--single-transaction`, so the site is not blocked) and is streamed back in one SSH connection. Cache tables (`cache_*`, `cf_*`), `be_sessions`, `fe_sessions`, `sys_log`, `sys_http_report` and `sys_file_processedfile` are left out. The processed-file records would only point to `_processed_` files that are not copied; TYPO3 creates them again locally when needed. DDEV imports the dump. If the export fails or comes back empty, the pull stops and the local database stays as it was.
 - **fileadmin:** new and changed files are copied straight into the local upload directory (`public/fileadmin`). `_processed_` and `_temp_` are skipped, and local files are never deleted.
-- **Afterwards** (`post-pull` hook): `typo3 extension:setup` recreates the tables that were left out, and multi-factor authentication of backend user uid 1 is reset so you can log in locally. Without this step the site would answer with HTTP 500.
+- **Afterwards** (`post-pull` hook): `typo3 extension:setup` recreates the tables that were left out and adapts the schema to the local code, `typo3 cache:flush` empties all caches (including file caches under `var/`), and multi-factor authentication of backend user uid 1 is reset so you can log in locally. Without this step the site would answer with HTTP 500.
 
 ### Replacing the old `sync.sh`
 

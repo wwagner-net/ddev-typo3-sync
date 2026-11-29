@@ -7,8 +7,10 @@ cd /var/www/html
 if [ -x vendor/bin/typo3 ]; then
   echo "typo3-sync: recreating tables left out of the pull (typo3 extension:setup) ..."
   vendor/bin/typo3 extension:setup --no-interaction >/dev/null
+  echo "typo3-sync: flushing caches (typo3 cache:flush) ..."
+  vendor/bin/typo3 cache:flush >/dev/null
 else
-  echo "typo3-sync: vendor/bin/typo3 not found, skipping extension:setup"
+  echo "typo3-sync: vendor/bin/typo3 not found, skipping extension:setup and cache:flush"
 fi
 
 if mysql -N -e "SELECT 1 FROM be_users LIMIT 0" >/dev/null 2>&1; then

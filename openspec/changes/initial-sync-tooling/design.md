@@ -70,12 +70,12 @@ SYNC_STAGING_ALLOW_PUSH=1
 
 ### Datenbank-Pull
 
-`db_pull_command` startet eine SSH-Verbindung: `cd <PATH>/current && <PHP> vendor/bin/typo3 database:export -e 'cache_*' -e 'cf_*' -e '[bf]e_sessions' -e sys_log | gzip` mit Ausgabe nach `.ddev/.downloads/db.sql.gz`. Den Import übernimmt DDEV selbst, ohne `db_import_command`.
+`db_pull_command` startet eine SSH-Verbindung: `cd <PATH>/current && <PHP> vendor/bin/typo3 database:export -e 'cache_*' -e 'cf_*' -e '[bf]e_sessions' -e sys_log -e sys_http_report -e sys_file_processedfile | gzip` mit Ausgabe nach `.ddev/.downloads/db.sql.gz`. Den Import übernimmt DDEV selbst, ohne `db_import_command`.
 *Begründung:* Der Export mit `--single-transaction` blockiert Live nicht, die Ausschlüsse sparen Größe und vermeiden fremde Sessions.
 
 ### Nacharbeiten nach dem Pull als Add-on-Hook
 
-Das Add-on liefert `.ddev/config.typo3-sync.yaml` mit einem `post-pull`-Hook: `exec: typo3 extension:setup`, danach der MFA-Reset für Admin-Konten. Der Hook ist **zwingend**, weil die ausgeschlossenen Tabellen sonst fehlen. Bei `--skip-db` schadet er nicht.
+Das Add-on liefert `.ddev/config.typo3-sync.yaml` mit einem `post-pull`-Hook: `exec: typo3 extension:setup`, dann `typo3 cache:flush` (auch Datei-Caches unter `var/`), danach der MFA-Reset für Admin-Konten. Der Hook ist **zwingend**, weil die ausgeschlossenen Tabellen sonst fehlen. Bei `--skip-db` schadet er nicht.
 *Alternative:* Die ausgeschlossenen Tabellen nur als Struktur mitexportieren (zweiter Export mit `--no-data`). Verworfen: zwei Exporte, mehr SSH-Verbindungen, und `extension:setup` ist ohnehin sinnvoll, weil lokale Extensions vom Live-Stand abweichen können.
 Der MFA-Reset betrifft wie bisher in `sync.sh` nur den Backend-Benutzer mit `uid = 1`.
 

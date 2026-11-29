@@ -106,7 +106,8 @@ case "$ACTION" in
     echo "typo3-sync: exporting database from ${HOST}:${REMOTE_PATH} ..."
     remote 'set -eu -o pipefail
       "$2" "$1/current/vendor/bin/typo3" database:export \
-        -e "cache_*" -e "cf_*" -e "[bf]e_sessions" -e sys_log </dev/null | gzip' >"$tmp" \
+        -e "cache_*" -e "cf_*" -e "[bf]e_sessions" -e sys_log \
+        -e sys_http_report -e sys_file_processedfile </dev/null | gzip' >"$tmp" \
       || die "database export on ${HOST} failed; local database left unchanged"
     tables=$(gzip -dc "$tmp" | grep -c 'CREATE TABLE' || true)
     [ "$tables" -gt 0 ] || die "database export from ${HOST} is empty; local database left unchanged"

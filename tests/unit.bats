@@ -96,7 +96,7 @@ EOF
   assert_equal "$(ssh_connections)" "1"
   run sh -c "gzip -dc '$DDEV_APPROOT/.ddev/.downloads/db.sql.gz'"
   assert_output --partial "CREATE TABLE \`pages\`"
-  assert_output --partial "-e cache_* -e cf_* -e [bf]e_sessions -e sys_log"
+  assert_output --partial "-e cache_* -e cf_* -e [bf]e_sessions -e sys_log -e sys_http_report -e sys_file_processedfile"
 }
 
 @test "db-pull failure leaves no dump for DDEV to import" {

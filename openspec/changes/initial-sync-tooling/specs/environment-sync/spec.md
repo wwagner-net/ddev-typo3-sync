@@ -26,7 +26,7 @@ Alle Verbindungen zum Server MUST über den konfigurierten Alias aus der SSH-Kon
 - **THEN** nutzt der Abgleich genau diesen Schlüssel, ohne vorher `ddev auth ssh` auszuführen
 
 ### Requirement: Datenbank vom Server holen
-`ddev pull <env>` SHALL die Datenbank der Umgebung auf dem Server exportieren und lokal importieren. Der Export MUST den Server-Betrieb nicht blockieren und MUST Cache-Tabellen, Frontend- und Backend-Sessions sowie `sys_log` auslassen.
+`ddev pull <env>` SHALL die Datenbank der Umgebung auf dem Server exportieren und lokal importieren. Der Export MUST den Server-Betrieb nicht blockieren und MUST Cache-Tabellen, Frontend- und Backend-Sessions, `sys_log`, `sys_http_report` und `sys_file_processedfile` auslassen.
 
 #### Scenario: Erfolgreicher Pull
 - **WHEN** `ddev pull live --skip-files` läuft
