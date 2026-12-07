@@ -2,7 +2,7 @@
 
 A DDEV add-on that keeps a local TYPO3 project in step with its server environments:
 
-- `ddev pull live` fetches the database and fileadmin
+- `ddev pull live` fetches the database and fileadmin, with personal data left out or anonymised on the server
 - `ddev push staging` sends them the other way, with a remote backup first
 - `ddev sync-sites live` merges site settings edited in the TYPO3 backend into your working copy
 - a Deployer recipe merges those site settings again on every deployment, so backend edits and committed changes both survive
@@ -59,6 +59,8 @@ The add-on ships providers for `live` and `staging`. For another environment, co
 
 Missing values are reported before any connection is made.
 
+Which personal data is left out or anonymised on pull is configured in the same file, see [Personal data on pull](#personal-data-on-pull).
+
 ## Pulling from a server
 
 ```bash
@@ -71,7 +73,7 @@ ddev pull staging              # same for staging
 
 What happens:
 
-- **Database:** `typo3 database:export` runs on the server (mysqldump with `--single-transaction`, so the site is not blocked) and is streamed back in one SSH connection. Cache tables (`cache_*`, `cf_*`), `be_sessions`, `fe_sessions`, `sys_log`, `sys_http_report` and `sys_file_processedfile` are left out. The processed-file records would only point to `_processed_` files that are not copied; TYPO3 creates them again locally when needed. DDEV imports the dump. If the export fails or comes back empty, the pull stops and the local database stays as it was.
+- **Database:** `typo3 database:export` runs on the server (mysqldump with `--single-transaction`, so the site is not blocked) and is streamed back in one SSH connection. Cache tables (`cache_*`, `cf_*`), `be_sessions`, `fe_sessions`, `sys_log`, `sys_http_report` and `sys_file_processedfile` are left out. The processed-file records would only point to `_processed_` files that are not copied; TYPO3 creates them again locally when needed. DDEV imports the dump. If the export fails or comes back empty, the pull stops and the local database stays as it was. Personal data is left out or anonymised on the server, see [Personal data on pull](#personal-data-on-pull).
 - **fileadmin:** new and changed files are copied straight into the local upload directory (`public/fileadmin`). `_processed_` and `_temp_` are skipped, and local files are never deleted.
 - **Afterwards** (`post-pull` hook): `typo3 extension:setup` recreates the tables that were left out and adapts the schema to the local code, `typo3 cache:flush` empties all caches (including file caches under `var/`), and multi-factor authentication of backend user uid 1 is reset so you can log in locally. Without this step the site would answer with HTTP 500.
 
@@ -87,6 +89,100 @@ What happens:
 | `./sync.sh push-files` | `ddev push live --skip-db` |
 | `./sync.sh push-files --dry-run` | `ddev push live --skip-db --environment=SYNC_DRY_RUN=1` |
 | `./sync.sh push-db-staging` | `ddev push staging --skip-files` |
+
+## Personal data on pull
+
+A production database holds personal data: frontend users, form submissions, the change history of records. Most local work does not need it, and under the GDPR a copy on every developer's laptop needs a reason. The add-on therefore protects it by default, and it does so **on the server**: tables left out are never exported, and anonymised columns are replaced in the export stream before it is compressed and sent. The original values never leave the server.
+
+There are two ways to treat a table:
+
+- **Without data:** the table is not exported. After the pull, `typo3 extension:setup` creates it again, empty. Use this for anything you do not need locally.
+- **Anonymised:** the table is exported, but the configured columns are replaced row by row. Records, relations and uids stay intact, so logins, user groups and listings keep working.
+
+### Defaults
+
+| Table | Treatment |
+|---|---|
+| `sys_log`, `be_sessions`, `fe_sessions`, `sys_http_report` (and caches, processed files) | without data (always, see [Pulling from a server](#pulling-from-a-server)) |
+| `sys_history` | without data |
+| `tx_powermail_domain_model_mail`, `tx_powermail_domain_model_answer` | without data |
+| `fe_users` | anonymised (see below) |
+
+Anonymised columns of `fe_users`:
+
+| Column | Becomes |
+|---|---|
+| `username` | `username-<uid>` |
+| `password` | a hash of the password `password` |
+| `email` | `email-<uid>@example.com` |
+| `name`, `first_name`, `middle_name`, `last_name` | `<column>-<uid>`, e.g. `last_name-42` |
+| `title`, `company`, `address`, `zip`, `city`, `country`, `telephone`, `fax`, `www` | empty |
+| `mfa` | `NULL` (multi-factor authentication off) |
+
+So you can log in locally as any frontend user, e.g. `username-42` with the password `password`.
+
+Log files under `var/log` are not part of the pull at all; only fileadmin is copied.
+
+### Methods
+
+| Method | Value written | Example |
+|---|---|---|
+| `pseudonym` | `<column>-<id>` | `last_name-42` |
+| `email` | `<column>-<id>@example.com` | `email-42@example.com` |
+| `password` | TYPO3 bcrypt hash of `password` | |
+| `empty` | empty string | |
+| `null` | `NULL` (only for columns that allow it) | |
+| `keep` | original value; removes a default rule | |
+
+`<id>` is the record's `uid`, so values stay unique (unique keys on `username` still work) and you can tell records apart. Tables without a `uid` column are numbered in dump order.
+
+### Configuration
+
+In `.ddev/typo3-sync.env`, for all environments, or per environment as `SYNC_<ENV>_<SETTING>` (the per-environment value replaces the global one, also when it is empty):
+
+| Variable | Meaning |
+|---|---|
+| `SYNC_PRIVACY_DEFAULTS` | `1` (default) applies the defaults above; `0` turns them off, so only your own settings apply |
+| `SYNC_SKIP_TABLES` | further tables to pull without data, separated by spaces; wildcards as in `typo3 database:export -e` (`tx_lux_*`) |
+| `SYNC_KEEP_TABLES` | tables to transfer although the defaults or `SYNC_SKIP_TABLES` leave their data out; anonymisation rules for them still apply |
+| `SYNC_ANONYMISE` | further rules `<table>.<column>=<method>`, separated by spaces; a rule for a column that already has one replaces it |
+
+Examples:
+
+```bash
+# Leave out the data of more tables
+SYNC_SKIP_TABLES="tx_lux_* tx_myext_log"
+
+# Logins with the real usernames (e-mail addresses are still replaced)
+SYNC_ANONYMISE="fe_users.username=keep"
+
+# Test addresses from tt_address, anonymised
+SYNC_ANONYMISE="tt_address.name=pseudonym tt_address.first_name=pseudonym tt_address.last_name=pseudonym tt_address.email=email tt_address.phone=empty tt_address.mobile=empty tt_address.address=empty"
+
+# Powermail submissions are needed to test the module: transfer them anonymised
+SYNC_KEEP_TABLES="tx_powermail_domain_model_mail tx_powermail_domain_model_answer"
+
+# Staging only holds test data: pull it completely
+SYNC_STAGING_PRIVACY_DEFAULTS=0
+```
+
+With `SYNC_KEEP_TABLES` for Powermail, the default rules replace sender name, sender and receiver address and subject by pseudonyms and empty the body, IP address, user agent and marketing fields of `tx_powermail_domain_model_mail`; every answer `value` becomes `value-<uid>`. Answers of multi-value fields (checkboxes) are stored as JSON and become plain text then.
+
+To see what applies to an environment without pulling anything:
+
+```bash
+.ddev/typo3-sync/bin/sync live check
+```
+
+### What to keep in mind
+
+- **Wrong settings stop the pull before anything is transferred.** An unknown method or an invalid table name is reported before the connection is made. If a row cannot be parsed during anonymisation, the pull stops and the local database stays as it was; data that could not be anonymised is never passed on.
+- **Missing columns are reported, not fatal.** A rule for a column that a table does not have (e.g. an older extension version) prints a warning and is skipped. Check the warnings when you add your own rules.
+- **Only what is configured is protected.** Personal data in other tables (`be_users`, `tt_address`, `tx_news` authors, data of your own extensions) is transferred as it is, unless you add rules or leave the table out. Review the tables of your project once.
+- **Files are not anonymised.** fileadmin is copied as it is, including uploads such as profile pictures or Powermail attachments stored there.
+- **Never push an anonymised database to live.** `ddev push` replaces the whole server database, which would overwrite real users with pseudonyms. Keep `SYNC_LIVE_ALLOW_PUSH=0`.
+- **Earlier pulls:** DDEV replaces the whole local database on every pull, so the next pull also removes clear data from earlier ones. Old dumps in your own backups or snapshots (`ddev snapshot`) are not touched.
+- The filter needs `php` on the server (`SYNC_<ENV>_PHP`, already required) and a writable temporary directory (`mktemp`). It adds a little CPU time on the server for the anonymised tables only.
 
 ## Pushing to a server
 
@@ -203,7 +299,7 @@ The database host in the server's TYPO3 configuration must work for command-line
 
 ```bash
 composer install
-vendor/bin/phpunit        # merge logic
+vendor/bin/phpunit        # merge logic, anonymisation filter
 bats tests/unit.bats      # scripts, no DDEV needed
 bats tests/test.bats      # add-on inside a throwaway DDEV project
 ```

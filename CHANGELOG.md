@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Personal data protected on pull by default: `sys_history` and Powermail submissions are pulled without data, frontend users are anonymised. Anonymisation runs on the server, so the original values never leave it
+- Settings `SYNC_PRIVACY_DEFAULTS`, `SYNC_SKIP_TABLES`, `SYNC_KEEP_TABLES` and `SYNC_ANONYMISE`, globally or per environment, with the methods `pseudonym`, `email`, `password`, `empty`, `null` and `keep`
+- `sync <env> check` lists the tables pulled without data and the anonymisation rules
+
 ## [0.2.0] - 2026-11-29
 
 ### Changed

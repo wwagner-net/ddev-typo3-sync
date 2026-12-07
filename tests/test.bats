@@ -89,9 +89,12 @@ ENV
   use_fake_server
   run ddev pull live -y
   assert_success
-  assert_output --partial "received 1 tables"
+  assert_output --partial "received 2 tables"
+  assert_output --partial "anonymised 2 rows of fe_users"
   run ddev mysql -N -e "SELECT uid FROM pages"
   assert_output "1"
+  run ddev mysql -N -e "SELECT CONCAT_WS(' ', username, email, last_name, IFNULL(mfa, 'no-mfa')) FROM fe_users WHERE uid = 9"
+  assert_output "username-9 email-9@example.com last_name-9 no-mfa"
   assert_file_exists public/fileadmin/server.txt
   run grep -c '^ssh ' "${STUB_LOG}"
   assert_output "1"

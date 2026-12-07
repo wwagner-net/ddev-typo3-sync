@@ -6,7 +6,7 @@
 #
 #   sync <env> <action> [args]
 #
-# Actions: info, check, db-pull, files-pull, files-import, db-push, files-push,
+# Actions: info, check (incl. data protection settings), db-pull, files-pull, files-import, db-push, files-push,
 #          sites-fetch <target-dir>
 #
 # Configuration: .ddev/typo3-sync.env (see typo3-sync.env.example).
@@ -62,10 +62,102 @@ fi
 REMOTE_PATH="${REMOTE_PATH%/}"
 
 # Run a bash script on the server in one SSH connection.
-# The script receives the deploy path as $1 and the PHP binary as $2.
+# The script receives the deploy path as $1, the PHP binary as $2 and any
+# further arguments of remote() as $3 ...
 remote() {
-  local script=$1
-  ssh "$HOST" "bash -c $(shq "$script") typo3-sync $(shq "$REMOTE_PATH") $(shq "$REMOTE_PHP")"
+  local script=$1 arg cmd
+  shift
+  cmd="bash -c $(shq "$script") typo3-sync $(shq "$REMOTE_PATH") $(shq "$REMOTE_PHP")"
+  for arg in "$@"; do
+    cmd+=" $(shq "$arg")"
+  done
+  ssh "$HOST" "$cmd"
+}
+
+# --- Data protection on pull -------------------------------------------------
+# Tables that are always left out for technical reasons (recreated empty by
+# `typo3 extension:setup` after the pull).
+TECHNICAL_EXCLUDES=('cache_*' 'cf_*' '[bf]e_sessions' sys_log sys_http_report sys_file_processedfile)
+# Privacy defaults (SYNC_PRIVACY_DEFAULTS=1): tables pulled without data ...
+DEFAULT_SKIP_TABLES=(sys_history tx_powermail_domain_model_mail tx_powermail_domain_model_answer)
+# ... and columns anonymised on the server before the dump leaves it.
+DEFAULT_ANONYMISE=(
+  fe_users.username=pseudonym fe_users.password=password fe_users.email=email
+  fe_users.name=pseudonym fe_users.first_name=pseudonym fe_users.middle_name=pseudonym
+  fe_users.last_name=pseudonym fe_users.title=empty fe_users.company=empty
+  fe_users.address=empty fe_users.zip=empty fe_users.city=empty fe_users.country=empty
+  fe_users.telephone=empty fe_users.fax=empty fe_users.www=empty fe_users.mfa=null
+  # Powermail: only relevant when the tables are listed in SYNC_KEEP_TABLES.
+  tx_powermail_domain_model_mail.sender_name=pseudonym
+  tx_powermail_domain_model_mail.sender_mail=email
+  tx_powermail_domain_model_mail.receiver_mail=email
+  tx_powermail_domain_model_mail.subject=pseudonym
+  tx_powermail_domain_model_mail.body=empty
+  tx_powermail_domain_model_mail.sender_ip=empty
+  tx_powermail_domain_model_mail.user_agent=empty
+  tx_powermail_domain_model_mail.marketing_referer_domain=empty
+  tx_powermail_domain_model_mail.marketing_referer=empty
+  tx_powermail_domain_model_mail.marketing_country=empty
+  tx_powermail_domain_model_mail.marketing_browser_language=empty
+  tx_powermail_domain_model_mail.marketing_page_funnel=empty
+  tx_powermail_domain_model_answer.value=pseudonym
+)
+
+# Value of a privacy setting: SYNC_<ENV>_<NAME> if set (even empty), else SYNC_<NAME>.
+setting() {
+  local env_var="${PREFIX}_$1" global_var="SYNC_$1"
+  if [ -n "${!env_var+x}" ]; then
+    printf '%s' "${!env_var}"
+  else
+    printf '%s' "${!global_var-}"
+  fi
+}
+
+# Split a whitespace-separated setting into words without glob expansion.
+words() {
+  local -a list=()
+  read -r -d '' -a list <<<"$(setting "$1")" || true
+  [ ${#list[@]} -eq 0 ] || printf '%s\n' "${list[@]}"
+}
+
+# Fills PULL_EXCLUDES (patterns for database:export -e), PULL_SKIPPED (the
+# privacy part of it) and PULL_RULES (anonymisation rules). Validates the
+# settings before any connection is made.
+privacy_config() {
+  local defaults word keep skip
+  defaults="$(setting PRIVACY_DEFAULTS)"
+  defaults="${defaults:-1}"
+  case "$defaults" in
+    0 | 1) ;;
+    *) die "SYNC_PRIVACY_DEFAULTS must be 0 or 1, got '$defaults'" ;;
+  esac
+
+  local -a skip_list=() keep_list=() rules=()
+  [ "$defaults" = 0 ] || skip_list=("${DEFAULT_SKIP_TABLES[@]}")
+  while IFS= read -r word; do skip_list+=("$word"); done < <(words SKIP_TABLES)
+  while IFS= read -r word; do keep_list+=("$word"); done < <(words KEEP_TABLES)
+  for word in ${skip_list[@]+"${skip_list[@]}"} ${keep_list[@]+"${keep_list[@]}"}; do
+    case "$word" in
+      *[!A-Za-z0-9_*?\[\]-]*) die "invalid table name or pattern '$word' in the table settings" ;;
+    esac
+  done
+
+  PULL_SKIPPED=()
+  for skip in ${skip_list[@]+"${skip_list[@]}"}; do
+    for keep in ${keep_list[@]+"${keep_list[@]}"}; do
+      [ "$skip" != "$keep" ] || continue 2
+    done
+    PULL_SKIPPED+=("$skip")
+  done
+  PULL_EXCLUDES=("${TECHNICAL_EXCLUDES[@]}" ${PULL_SKIPPED[@]+"${PULL_SKIPPED[@]}"})
+
+  [ "$defaults" = 0 ] || rules=("${DEFAULT_ANONYMISE[@]}")
+  while IFS= read -r word; do
+    [[ "$word" =~ ^[A-Za-z0-9_]+\.[A-Za-z0-9_]+=(pseudonym|email|password|empty|null|keep)$ ]] \
+      || die "invalid rule '$word' in SYNC_ANONYMISE (expected <table>.<column>=pseudonym|email|password|empty|null|keep)"
+    rules+=("$word")
+  done < <(words ANONYMISE)
+  PULL_RULES="${rules[*]-}"
 }
 
 # Local upload directories (host paths), derived from DDEV_FILES_DIRS
@@ -96,6 +188,9 @@ case "$ACTION" in
 
   check)
     echo "typo3-sync: $ENV_NAME -> ${HOST}:${REMOTE_PATH} (php: ${REMOTE_PHP}, push allowed: $([ "$ALLOW_PUSH" = 1 ] && echo yes || echo no))"
+    privacy_config
+    echo "typo3-sync: pulled without data: ${PULL_EXCLUDES[*]}"
+    echo "typo3-sync: anonymisation rules: ${PULL_RULES:-none}"
     ;;
 
   db-pull)
@@ -103,11 +198,32 @@ case "$ACTION" in
     rm -f "$DOWNLOADS/db.sql.gz"
     tmp="$DOWNLOADS/db.sql.gz.part"
     trap 'rm -f "$tmp"' EXIT
+    privacy_config
     echo "typo3-sync: exporting database from ${HOST}:${REMOTE_PATH} ..."
+    if [ ${#PULL_SKIPPED[@]} -gt 0 ]; then
+      echo "typo3-sync: without data: ${PULL_SKIPPED[*]}"
+    fi
+    filter=""
+    if [ -n "$PULL_RULES" ]; then
+      filter="$(cat "$(dirname "${BASH_SOURCE[0]}")/anonymise-dump.php")"
+    fi
+    # $3: anonymisation filter (PHP source, empty = none), $4: its rules,
+    # $5...: table patterns to leave out. The filter runs on the server, so
+    # the original values of anonymised columns never leave it.
     remote 'set -eu -o pipefail
-      "$2" "$1/current/vendor/bin/typo3" database:export \
-        -e "cache_*" -e "cf_*" -e "[bf]e_sessions" -e sys_log \
-        -e sys_http_report -e sys_file_processedfile </dev/null | gzip' >"$tmp" \
+      php=$2 typo3="$1/current/vendor/bin/typo3" filter_src=$3 rules=$4
+      shift 4
+      excludes=()
+      for pattern in "$@"; do excludes+=(-e "$pattern"); done
+      if [ -z "$filter_src" ]; then
+        "$php" "$typo3" database:export "${excludes[@]}" </dev/null | gzip
+        exit
+      fi
+      filter=$(mktemp)
+      trap "rm -f \"\$filter\"" EXIT
+      printf "%s\n" "$filter_src" >"$filter"
+      "$php" "$typo3" database:export "${excludes[@]}" </dev/null | "$php" "$filter" "$rules" | gzip' \
+      "$filter" "$PULL_RULES" "${PULL_EXCLUDES[@]}" >"$tmp" \
       || die "database export on ${HOST} failed; local database left unchanged"
     tables=$(gzip -dc "$tmp" | grep -c 'CREATE TABLE' || true)
     [ "$tables" -gt 0 ] || die "database export from ${HOST} is empty; local database left unchanged"
