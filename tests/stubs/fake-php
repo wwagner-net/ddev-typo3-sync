@@ -1,3 +1,7 @@
 #!/usr/bin/env bash
-# Test double for the PHP binary on the server: runs the given script with bash.
+# Test double for the PHP binary on the server: runs PHP scripts with the real
+# php, anything else (the fake typo3 binary) with bash.
+if head -n 1 "$1" 2>/dev/null | grep -q '^<?php'; then
+  exec php "$@"
+fi
 exec bash "$@"

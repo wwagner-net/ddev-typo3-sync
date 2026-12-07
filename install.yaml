@@ -10,6 +10,7 @@ project_files:
   - typo3-sync/bin/sync
   - typo3-sync/bin/post-pull
   - typo3-sync/bin/merge-site-settings.php
+  - typo3-sync/bin/anonymise-dump.php
   - typo3-sync/deployer/site-settings.php
   - commands/host/sync-sites
   - providers/live.yaml

@@ -92,11 +92,87 @@ EOF
 @test "db-pull exports with exclusions in one connection" {
   run "$SYNC" live db-pull
   assert_success
-  assert_output --partial "received 1 tables"
+  assert_output --partial "received 2 tables"
+  assert_output --partial "without data: sys_history tx_powermail_domain_model_mail tx_powermail_domain_model_answer"
   assert_equal "$(ssh_connections)" "1"
   run sh -c "gzip -dc '$DDEV_APPROOT/.ddev/.downloads/db.sql.gz'"
   assert_output --partial "CREATE TABLE \`pages\`"
-  assert_output --partial "-e cache_* -e cf_* -e [bf]e_sessions -e sys_log -e sys_http_report -e sys_file_processedfile"
+  assert_output --partial "-e cache_* -e cf_* -e [bf]e_sessions -e sys_log -e sys_http_report -e sys_file_processedfile -e sys_history -e tx_powermail_domain_model_mail -e tx_powermail_domain_model_answer"
+}
+
+pulled_dump() {
+  gzip -dc "$DDEV_APPROOT/.ddev/.downloads/db.sql.gz"
+}
+
+@test "db-pull anonymises frontend users on the server by default" {
+  run "$SYNC" live db-pull
+  assert_success
+  assert_output --partial "anonymised 2 rows of fe_users"
+  run pulled_dump
+  assert_output --partial "(7,'username-7','\$2y\$12\$"
+  assert_output --partial "'email-7@example.com','last_name-7',NULL)"
+  assert_output --partial "(9,'username-9',"
+  assert_output --partial "'email-9@example.com','last_name-9',NULL);"
+  refute_output --partial "erika"
+  refute_output --partial "Mustermann"
+  refute_output --partial "Brien"
+  refute_output --partial "argon2i"
+  refute_output --partial "totp"
+  assert_output --partial "INSERT INTO \`pages\` VALUES (1);"
+}
+
+@test "db-pull: own rules, kept and extra tables, per environment" {
+  cat >>"$DDEV_APPROOT/.ddev/typo3-sync.env" <<'EOF'
+SYNC_SKIP_TABLES="tx_lux_* sys_note"
+SYNC_KEEP_TABLES=tx_powermail_domain_model_answer
+SYNC_ANONYMISE="fe_users.username=keep fe_users.last_name=empty"
+SYNC_LIVE_SKIP_TABLES=tx_live_only
+EOF
+  run "$SYNC" live db-pull
+  assert_success
+  run pulled_dump
+  assert_output --partial "-e sys_history -e tx_powermail_domain_model_mail -e tx_live_only"
+  refute_output --partial "tx_lux_*"
+  refute_output --partial "-e tx_powermail_domain_model_answer"
+  assert_output --partial "(7,'erika',"
+  assert_output --partial "'email-7@example.com','',NULL)"
+}
+
+@test "db-pull without privacy defaults transfers data unchanged" {
+  echo "SYNC_PRIVACY_DEFAULTS=0" >>"$DDEV_APPROOT/.ddev/typo3-sync.env"
+  run "$SYNC" live db-pull
+  assert_success
+  refute_output --partial "anonymised"
+  refute_output --partial "without data"
+  run pulled_dump
+  assert_output --partial "'erika.mustermann@example.org'"
+  refute_output --partial "-e sys_history"
+}
+
+@test "db-pull: invalid privacy settings stop before contacting the server" {
+  echo 'SYNC_ANONYMISE="fe_users.email=scramble"' >>"$DDEV_APPROOT/.ddev/typo3-sync.env"
+  run "$SYNC" live db-pull
+  assert_failure
+  assert_output --partial "invalid rule 'fe_users.email=scramble'"
+  assert_equal "$(cat "$STUB_LOG")" ""
+}
+
+@test "db-pull stops when the anonymisation fails" {
+  mkdir -p "$DDEV_APPROOT/.ddev/.downloads"
+  echo stale | gzip >"$DDEV_APPROOT/.ddev/.downloads/db.sql.gz"
+  printf 'INSERT INTO `fe_users` VALUES (1,%s);\n' "'unterminated" >>"$SERVER/db.sql"
+  run "$SYNC" live db-pull
+  assert_failure
+  assert_output --partial "anonymisation failed"
+  assert_output --partial "local database left unchanged"
+  assert_file_not_exists "$DDEV_APPROOT/.ddev/.downloads/db.sql.gz"
+}
+
+@test "check shows the data protection settings" {
+  run "$SYNC" live check
+  assert_success
+  assert_output --partial "pulled without data: cache_* cf_* [bf]e_sessions sys_log sys_http_report sys_file_processedfile sys_history"
+  assert_output --partial "fe_users.email=email"
 }
 
 @test "db-pull failure leaves no dump for DDEV to import" {
@@ -154,7 +230,7 @@ make_local_dump() {
   make_local_dump
   run "$SYNC" live db-push
   assert_success
-  assert_output --regexp "backup .*/backups/db-backup-[0-9]{8}-[0-9]{6}\.sql\.gz \(.*, 1 tables\)"
+  assert_output --regexp "backup .*/backups/db-backup-[0-9]{8}-[0-9]{6}\.sql\.gz \(.*, 2 tables\)"
   assert_equal "$(ssh_connections)" "1"
   run grep -c 'CREATE TABLE `local`' "$SERVER/imported.sql"
   assert_output "1"
