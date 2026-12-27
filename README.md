@@ -182,7 +182,7 @@ To see what applies to an environment without pulling anything:
 - **Files are not anonymised.** fileadmin is copied as it is, including uploads such as profile pictures or Powermail attachments stored there.
 - **Never push an anonymised database to live.** `ddev push` replaces the whole server database, which would overwrite real users with pseudonyms. Keep `SYNC_LIVE_ALLOW_PUSH=0`.
 - **Earlier pulls:** DDEV replaces the whole local database on every pull, so the next pull also removes clear data from earlier ones. Old dumps in your own backups or snapshots (`ddev snapshot`) are not touched.
-- The filter needs `php` on the server (`SYNC_<ENV>_PHP`, already required) and a writable temporary directory (`mktemp`). It adds a little CPU time on the server for the anonymised tables only.
+- The filter needs `php` on the server (`SYNC_<ENV>_PHP`, already required) and a place for a temporary file: the system temp directory, or the deploy path where `/tmp` is closed to the SSH user. It adds a little CPU time on the server for the anonymised tables only.
 
 ## Pushing to a server
 

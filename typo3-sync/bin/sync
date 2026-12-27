@@ -211,7 +211,7 @@ case "$ACTION" in
     # $5...: table patterns to leave out. The filter runs on the server, so
     # the original values of anonymised columns never leave it.
     remote 'set -eu -o pipefail
-      php=$2 typo3="$1/current/vendor/bin/typo3" filter_src=$3 rules=$4
+      base=$1 php=$2 typo3="$1/current/vendor/bin/typo3" filter_src=$3 rules=$4
       shift 4
       excludes=()
       for pattern in "$@"; do excludes+=(-e "$pattern"); done
@@ -219,7 +219,8 @@ case "$ACTION" in
         "$php" "$typo3" database:export "${excludes[@]}" </dev/null | gzip
         exit
       fi
-      filter=$(mktemp)
+      # Some hosts close /tmp to the SSH user; the deploy path is always theirs.
+      filter=$(mktemp 2>/dev/null || mktemp "$base/.typo3-sync-filter.XXXXXX")
       trap "rm -f \"\$filter\"" EXIT
       printf "%s\n" "$filter_src" >"$filter"
       "$php" "$typo3" database:export "${excludes[@]}" </dev/null | "$php" "$filter" "$rules" | gzip' \

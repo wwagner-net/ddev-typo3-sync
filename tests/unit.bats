@@ -121,6 +121,25 @@ pulled_dump() {
   assert_output --partial "INSERT INTO \`pages\` VALUES (1);"
 }
 
+@test "db-pull anonymises even when the server's temp directory is not writable" {
+  # Like a host where /tmp is closed to the SSH user: mktemp without a
+  # template fails, with a template in a writable directory it works.
+  mkdir -p "$WORK/bin"
+  cat >"$WORK/bin/mktemp" <<EOF
+#!/usr/bin/env bash
+[ \$# -gt 0 ] || { echo "mktemp: failed to create file via template '/tmp/tmp.XXXXXXXXXX': Permission denied" >&2; exit 1; }
+exec "$(command -v mktemp)" "\$@"
+EOF
+  chmod +x "$WORK/bin/mktemp"
+  PATH="$WORK/bin:$PATH" run "$SYNC" live db-pull
+  assert_success
+  assert_output --partial "anonymised 2 rows of fe_users"
+  run pulled_dump
+  refute_output --partial "erika"
+  run find "$SERVER" -maxdepth 1 -name '.typo3-sync-filter.*'
+  assert_output ""
+}
+
 @test "db-pull: own rules, kept and extra tables, per environment" {
   cat >>"$DDEV_APPROOT/.ddev/typo3-sync.env" <<'EOF'
 SYNC_SKIP_TABLES="tx_lux_* sys_note"

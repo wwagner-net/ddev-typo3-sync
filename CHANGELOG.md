@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Pull with anonymisation no longer fails on hosts where the SSH user cannot write to `/tmp`; the temporary filter then goes into the deploy path and is removed afterwards
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
